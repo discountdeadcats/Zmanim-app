@@ -39,6 +39,54 @@
                     "name": "icon",
                     "targetPlatforms": null,
                     "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_SUNRISE.png",
+                    "name": "IMG_ICON_SUNRISE",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_CLOCK.png",
+                    "name": "IMG_ICON_CLOCK",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_DAWN.png",
+                    "name": "IMG_ICON_DAWN",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_MIDDAY.png",
+                    "name": "IMG_ICON_MIDDAY",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_PRAYER.png",
+                    "name": "IMG_ICON_PRAYER",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_STARS.png",
+                    "name": "IMG_ICON_STARS",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_SUNSET.png",
+                    "name": "IMG_ICON_SUNSET",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_TWILIGHT.png",
+                    "name": "IMG_ICON_TWILIGHT",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
                 }
             ]
         },
