@@ -1,0 +1,62 @@
+{
+    "author": "shlomokaganoff56@gmail.com",
+    "dependencies": {
+        "@rebble/clay": "^1.0.8"
+    },
+    "keywords": [],
+    "name": "zmanim",
+    "pebble": {
+        "capabilities": [
+            "location",
+            "configurable"
+        ],
+        "displayName": "Zmanim",
+        "enableMultiJS": true,
+        "messageKeys": [
+            "FETCH_ZMANIM",
+            "LATITUDE",
+            "LONGITUDE",
+            "USE_GPS",
+            "TZEIT_OPINION",
+            "ALOT_HASHACHAR",
+            "MISHEYAKIR",
+            "MISHEYAKIR_MACHMIR",
+            "SUNRISE",
+            "SOF_ZMAN_SHMA_GRA",
+            "SOF_ZMAN_SHMA_MGA",
+            "SOF_ZMAN_TFILLA_GRA",
+            "SOF_ZMAN_TFILLA_MGA",
+            "CHATZOT",
+            "MINCHA_GEDOLA",
+            "MINCHA_KETANA",
+            "PLAG_HAMINCHA",
+            "SUNSET",
+            "BEIN_HASHMASHOT",
+            "TZEIT",
+            "PIN_ACTION",
+            "PIN_KEY",
+            "PIN_ISO_TIME",
+            "PIN_NAME"
+
+        ],
+        "projectType": "native",
+        "resources": {
+            "media": []
+        },
+        "sdkVersion": "3",
+        "targetPlatforms": [
+            "aplite",
+            "basalt",
+            "chalk",
+            "diorite",
+            "emery",
+            "gabbro",
+            "flint"
+        ],
+        "uuid": "0bbce395-df25-4939-9793-efe116bef7d9",
+        "watchapp": {
+            "watchface": false
+        }
+    },
+    "version": "1.0.0"
+}

@@ -1,0 +1,61 @@
+{
+    "author": "Discountdeadcats",
+    "dependencies": {
+        "@rebble/clay": "^1.0.8",
+        "pebble-timeline-js": "^2.2.0"
+    },
+    "keywords": [],
+    "name": "zmanim",
+    "pebble": {
+        "capabilities": [
+            "location",
+            "configurable"
+        ],
+        "displayName": "Zmanim",
+        "enableMultiJS": true,
+        "messageKeys": [
+            "FETCH_ZMANIM",
+            "LATITUDE",
+            "LONGITUDE",
+            "USE_GPS",
+            "TZEIT_OPINION",
+            "ALOT_HASHACHAR",
+            "MISHEYAKIR",
+            "MISHEYAKIR_MACHMIR",
+            "SUNRISE",
+            "SOF_ZMAN_SHMA_GRA",
+            "SOF_ZMAN_SHMA_MGA",
+            "SOF_ZMAN_TFILLA_GRA",
+            "SOF_ZMAN_TFILLA_MGA",
+            "CHATZOT"
+        ],
+        "projectType": "native",
+        "resources": {
+            "media": [
+                {
+                    "file": "images/Icon",
+                    "memoryFormat": "Smallest",
+                    "menuIcon": true,
+                    "name": "icon",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                }
+            ]
+        },
+        "sdkVersion": "3",
+        "targetPlatforms": [
+            "aplite",
+            "basalt",
+            "chalk",
+            "diorite",
+            "emery",
+            "gabbro",
+            "flint"
+        ],
+        "uuid": "0bbce395-df25-4939-9793-efe116bef7d9",
+        "watchapp": {
+            "watchface": false
+        }
+    },
+    "version": "1.0.0"
+}

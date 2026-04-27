@@ -1,0 +1,42 @@
+{
+  "uuid": "f7d1d2a0-0f0a-4ecd-a4da-07ee8ebb6727",
+  "shortName": "Zmanim",
+  "longName": "Zmanim for Pebble",
+  "companyName": "YOUR_NAME_HERE",
+  "versionLabel": "1.0.0",
+  "sdkVersion": "3",
+  "targetPlatforms": ["aplite", "basalt", "chalk", "diorite", "emery"],
+  "watchapp": {
+    "watchface": false
+  },
+  "appKeys": {
+    "FETCH_ZMANIM": 0,
+    "LATITUDE": 1,
+    "LONGITUDE": 2,
+    "USE_GPS": 3,
+    "TZEIT_OPINION": 4,
+    "ALOT_HASHACHAR": 5,
+    "MISHEYAKIR": 6,
+    "MISHEYAKIR_MACHMIR": 7,
+    "SUNRISE": 8,
+    "SOF_ZMAN_SHMA_GRA": 9,
+    "SOF_ZMAN_SHMA_MGA": 10,
+    "SOF_ZMAN_TFILLA_GRA": 11,
+    "SOF_ZMAN_TFILLA_MGA": 12,
+    "CHATZOT": 13,
+    "MINCHA_GEDOLA": 14,
+    "MINCHA_KETANA": 15,
+    "PLAG_HAMINCHA": 16,
+    "SUNSET": 17,
+    "BEIN_HASHMASHOT": 18,
+    "TZEIT": 19,
+    "PIN_ACTION": 20,
+    "PIN_KEY": 21,
+    "PIN_ISO_TIME": 22,
+    "PIN_NAME": 23
+  },
+  "resources": {
+    "media": []
+  },
+  "capabilities": ["location"]
+}
