@@ -162,6 +162,26 @@ static Window    *s_main_window;
 static Layer     *s_header_layer;
 static MenuLayer *s_menu_layer;
 
+/* Round UI handles — only used when PBL_ROUND is defined, but declared
+ * here so prv_inbox_received and prv_tick_handler can reference them
+ * without being inside the #ifdef PBL_ROUND block. */
+static Layer *s_round_layer    = NULL;
+static int    s_round_selected = 0;
+
+/*
+ * Marquee (text scroll) state.
+ * When a row is selected, we wait MARQUEE_DELAY_MS then scroll the
+ * name text left by MARQUEE_STEP_PX every MARQUEE_INTERVAL_MS.
+ */
+#define MARQUEE_DELAY_MS     2000
+#define MARQUEE_INTERVAL_MS  50
+#define MARQUEE_STEP_PX      2
+
+static int        s_marquee_row     = -1;
+static int        s_marquee_offset  = 0;
+static AppTimer  *s_marquee_timer   = NULL;
+static bool       s_marquee_started = false;
+
 /* -------------------------------------------------------------------------
  * Time helpers
  * ---------------------------------------------------------------------- */
@@ -304,8 +324,14 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
 
   if (got_zman) {
     prv_update_next_zman();
+#ifdef PBL_ROUND
+    /* Start on next upcoming zman when data first arrives */
+    if (s_next_zman_idx >= 0) { s_round_selected = s_next_zman_idx; }
+    if (s_round_layer)  { layer_mark_dirty(s_round_layer); }
+#else
     if (s_header_layer) { layer_mark_dirty(s_header_layer); }
     if (s_menu_layer)   { menu_layer_reload_data(s_menu_layer); }
+#endif
   }
 }
 
@@ -327,7 +353,6 @@ static void prv_header_draw(Layer *layer, GContext *ctx) {
   /* Background */
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
-
   /* --- Current time (large, top line) --- */
   time_t now     = time(NULL);
   struct tm *lt  = localtime(&now);
@@ -371,6 +396,56 @@ static void prv_header_draw(Layer *layer, GContext *ctx) {
  * MenuLayer callbacks
  * ---------------------------------------------------------------------- */
 
+/* -------------------------------------------------------------------------
+ * Marquee helpers
+ * ---------------------------------------------------------------------- */
+
+static void prv_marquee_stop(void) {
+  if (s_marquee_timer) {
+    app_timer_cancel(s_marquee_timer);
+    s_marquee_timer = NULL;
+  }
+  s_marquee_row     = -1;
+  s_marquee_offset  = 0;
+  s_marquee_started = false;
+}
+
+static void prv_marquee_tick(void *context);
+
+static void prv_marquee_schedule(uint32_t delay_ms) {
+  if (s_marquee_timer) { app_timer_cancel(s_marquee_timer); }
+  s_marquee_timer = app_timer_register(delay_ms, prv_marquee_tick, NULL);
+}
+
+static void prv_marquee_tick(void *context) {
+  s_marquee_timer = NULL;
+  if (s_marquee_row < 0 || !s_menu_layer) { return; }
+
+  if (!s_marquee_started) {
+    /* Delay elapsed — start scrolling */
+    s_marquee_started = true;
+  }
+
+  s_marquee_offset += MARQUEE_STEP_PX;
+
+  /* Redraw just the selected row */
+  layer_mark_dirty(menu_layer_get_layer(s_menu_layer));
+
+  /* Schedule next tick */
+  prv_marquee_schedule(MARQUEE_INTERVAL_MS);
+}
+
+static void prv_menu_selection_changed(MenuLayer *ml,
+                                        MenuIndex  new_idx,
+                                        MenuIndex  old_idx,
+                                        void      *ctx) {
+  /* Reset marquee whenever selection moves */
+  prv_marquee_stop();
+  s_marquee_row = (int)new_idx.row;
+  /* Start delay before scrolling begins */
+  prv_marquee_schedule(MARQUEE_DELAY_MS);
+}
+
 static uint16_t prv_menu_num_sections(MenuLayer *ml, void *ctx) { return 1; }
 
 static uint16_t prv_menu_num_rows(MenuLayer *ml, uint16_t section, void *ctx) {
@@ -401,7 +476,8 @@ static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, 
   GBitmap *icon = s_icons[ZMAN_INFO[i].icon_id];
   if (icon && (!passed || is_selected)) {
     int icon_y = (ROW_HEIGHT - 16) / 2;
-    graphics_context_set_compositing_mode(ctx, GCompOpSet);
+    /* GCompOpAnd on white background: black pixels show, white becomes transparent */
+    graphics_context_set_compositing_mode(ctx, GCompOpAnd);
     graphics_draw_bitmap_in_rect(ctx, icon, GRect(4, icon_y, 16, 16));
   }
 
@@ -423,14 +499,31 @@ static void prv_menu_draw_row(GContext *ctx, const Layer *cell, MenuIndex *idx, 
 
   graphics_context_set_text_color(ctx, text_color);
 
-  /* Name: leave room for icon (24px) and time + pin (52px) */
-  graphics_draw_text(ctx,
-    ZMAN_INFO[i].display_name,
-    fonts_get_system_font(FONT_KEY_GOTHIC_14),
-    GRect(24, (ROW_HEIGHT - 16) / 2, bounds.size.w - 76, 16),
-    GTextOverflowModeTrailingEllipsis,
-    GTextAlignmentLeft,
-    NULL);
+  /* Name: scrolls when this row is the active marquee row */
+  {
+    int name_x = 24;
+    int name_w = bounds.size.w - 76;
+    int text_y = (ROW_HEIGHT - 16) / 2;
+
+    if (is_selected && s_marquee_started && i == s_marquee_row) {
+      /* Clip to the name area then draw offset to the left */
+      graphics_draw_text(ctx,
+        ZMAN_INFO[i].display_name,
+        fonts_get_system_font(FONT_KEY_GOTHIC_14),
+        GRect(name_x - s_marquee_offset, text_y, name_w + s_marquee_offset, 16),
+        GTextOverflowModeTrailingEllipsis,
+        GTextAlignmentLeft,
+        NULL);
+    } else {
+      graphics_draw_text(ctx,
+        ZMAN_INFO[i].display_name,
+        fonts_get_system_font(FONT_KEY_GOTHIC_14),
+        GRect(name_x, text_y, name_w, 16),
+        GTextOverflowModeTrailingEllipsis,
+        GTextAlignmentLeft,
+        NULL);
+    }
+  }
 
   /* --- Time + pin indicator (right-aligned) --- */
   char right_buf[12];
@@ -463,8 +556,12 @@ static void prv_menu_select(MenuLayer *ml, MenuIndex *idx, void *ctx) {
 
 static void prv_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   prv_update_next_zman();
+#ifdef PBL_ROUND
+  if (s_round_layer)  { layer_mark_dirty(s_round_layer); }
+#else
   if (s_header_layer) { layer_mark_dirty(s_header_layer); }
   if (s_menu_layer)   { layer_mark_dirty(menu_layer_get_layer(s_menu_layer)); }
+#endif
 }
 
 /* -------------------------------------------------------------------------
@@ -486,10 +583,284 @@ static void prv_unload_icons(void) {
   }
 }
 
+
+#ifdef PBL_ROUND
+/* =========================================================================
+ * ROUND UI (chalk / gabbro)
+ *
+ * Primary navigation: UP/DOWN moves the selector dot around the arc.
+ * The arc represents the halachic day from alot hashachar → tzeit.
+ * The selected zman's icon, name, and time are displayed in the center.
+ * A progress arc fills from alot to the current time.
+ * SELECT pins/unpins the selected zman.
+ * ========================================================================= */
+
 /* -------------------------------------------------------------------------
- * Window lifecycle
+ * Round UI state
+ * ---------------------------------------------------------------------- */
+ /* s_round_layer and s_round_selected declared in shared state above */
+
+/*
+ * Arc geometry.
+ * The day arc sweeps ARC_SWEEP degrees starting at ARC_START_ANGLE.
+ * Angles in Pebble are in degrees * TRIG_MAX_ANGLE / 360.
+ * 0 = 12 o'clock, clockwise positive.
+ *
+ * We start at ~210° (7 o'clock) and sweep 300° clockwise to ~150° (5 o'clock),
+ * leaving a 60° gap at the bottom so alot and tzeit don't merge.
+ */
+#define ARC_START_DEG   210   /* degrees: alot hashachar position   */
+#define ARC_SWEEP_DEG   300   /* degrees: total arc span            */
+#define DOT_RADIUS_SM   4     /* px: normal zman dot                */
+#define DOT_RADIUS_LG   7     /* px: selected zman dot              */
+#define DOT_RADIUS_NEXT 5     /* px: next upcoming zman dot         */
+
+/* -------------------------------------------------------------------------
+ * Angle / geometry helpers
  * ---------------------------------------------------------------------- */
 
+/*
+ * Convert a zman index to an angle in degrees (0 = 12 o'clock, CW).
+ * Uses the times of zman 0 (alot) and zman 18 (tzeit 7.083 default)
+ * as the day boundaries. Falls back to proportional index if times
+ * are not yet loaded.
+ */
+static int prv_round_zman_angle_deg(int idx) {
+  int day_start = prv_hhmm_to_minutes(s_zman_times[0]);   /* alot       */
+  int day_end   = prv_hhmm_to_minutes(s_zman_times[18]);  /* tzeit      */
+  int zman_t    = prv_hhmm_to_minutes(s_zman_times[idx]);
+
+  float frac;
+  if (day_start < 0 || day_end <= day_start || zman_t < 0) {
+    /* Times not loaded yet — spread evenly */
+    frac = (float)idx / (float)(NUM_ZMANIM - 1);
+  } else {
+    frac = (float)(zman_t - day_start) / (float)(day_end - day_start);
+    if (frac < 0.0f) { frac = 0.0f; }
+    if (frac > 1.0f) { frac = 1.0f; }
+  }
+  return ARC_START_DEG + (int)(frac * ARC_SWEEP_DEG);
+}
+
+/*
+ * Convert degrees to a GPoint on the arc at the given radius from center.
+ */
+static GPoint prv_round_angle_to_point(int deg, int radius, GPoint center) {
+  /* Pebble trig: sin/cos take angle in TRIG_MAX_ANGLE units (0x10000 = 360°) */
+  int32_t angle = (int32_t)deg * TRIG_MAX_ANGLE / 360;
+  int x = center.x + (int)(radius * sin_lookup(angle) / TRIG_MAX_RATIO);
+  int y = center.y - (int)(radius * cos_lookup(angle) / TRIG_MAX_RATIO);
+  return GPoint(x, y);
+}
+
+/* -------------------------------------------------------------------------
+ * Round layer drawing
+ * ---------------------------------------------------------------------- */
+
+static void prv_round_layer_draw(Layer *layer, GContext *ctx) {
+  GRect   bounds  = layer_get_bounds(layer);
+  GPoint  center  = grect_center_point(&bounds);
+  int     radius  = (bounds.size.w / 2) - 10;  /* arc inset from edge */
+
+  /* --- Black background --- */
+  graphics_context_set_fill_color(ctx, GColorCyan);
+  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+
+  /* --- Base track arc (full day arc, dark gray) --- */
+  graphics_context_set_stroke_color(ctx, GColorDarkGray);
+  graphics_context_set_stroke_width(ctx, 3);
+
+  int32_t start_angle = (int32_t)ARC_START_DEG * TRIG_MAX_ANGLE / 360;
+  int32_t end_angle   = (int32_t)(ARC_START_DEG + ARC_SWEEP_DEG)
+                        * TRIG_MAX_ANGLE / 360;
+  GRect arc_rect = GRect(center.x - radius, center.y - radius,
+                          radius * 2,        radius * 2);
+  graphics_draw_arc(ctx, arc_rect, GOvalScaleModeFitCircle,
+                    start_angle, end_angle);
+
+  /* --- Progress arc (alot → now, filled in white) --- */
+  int now_min   = prv_now_minutes();
+  int day_start = prv_hhmm_to_minutes(s_zman_times[0]);
+  int day_end   = prv_hhmm_to_minutes(s_zman_times[18]);
+
+  if (day_start >= 0 && day_end > day_start && now_min >= day_start) {
+    float progress = (float)(now_min - day_start) / (float)(day_end - day_start);
+    if (progress > 1.0f) { progress = 1.0f; }
+    int progress_deg = (int)(progress * ARC_SWEEP_DEG);
+
+    int32_t prog_end = (int32_t)(ARC_START_DEG + progress_deg)
+                       * TRIG_MAX_ANGLE / 360;
+
+    graphics_context_set_stroke_color(ctx, GColorWhite);
+    graphics_context_set_stroke_width(ctx, 3);
+    graphics_draw_arc(ctx, arc_rect, GOvalScaleModeFitCircle,
+                      start_angle, prog_end);
+  }
+
+  /* --- Zman dots on the arc --- */
+  for (int i = 0; i < NUM_ZMANIM; i++) {
+    int   deg  = prv_round_zman_angle_deg(i);
+    GPoint pt  = prv_round_angle_to_point(deg, radius, center);
+    bool passed = prv_zman_passed(i);
+    bool is_sel = (i == s_round_selected);
+    bool is_nxt = (i == s_next_zman_idx);
+
+    if (is_sel) {
+      /* Selected: large filled blue dot */
+      graphics_context_set_fill_color(ctx, GColorBlack);
+      graphics_fill_circle(ctx, pt, DOT_RADIUS_LG);
+      graphics_context_set_stroke_color(ctx, GColorWhite);
+      graphics_context_set_stroke_width(ctx, 1);
+      graphics_draw_circle(ctx, pt, DOT_RADIUS_LG);
+    } else if (is_nxt) {
+      /* Next upcoming: medium white dot */
+      graphics_context_set_fill_color(ctx, GColorWhite);
+      graphics_fill_circle(ctx, pt, DOT_RADIUS_NEXT);
+    } else if (passed) {
+      /* Passed: small dark dot */
+      graphics_context_set_fill_color(ctx, GColorDarkGray);
+      graphics_fill_circle(ctx, pt, DOT_RADIUS_SM);
+    } else {
+      /* Future: small light gray dot */
+      graphics_context_set_fill_color(ctx, GColorLightGray);
+      graphics_fill_circle(ctx, pt, DOT_RADIUS_SM);
+    }
+
+    /* Pin indicator: tiny star above the dot */
+    if (prv_is_pinned(i) && !is_sel) {
+      graphics_context_set_text_color(ctx, GColorYellow);
+      graphics_draw_text(ctx, "\xe2\x98\x85",
+        fonts_get_system_font(FONT_KEY_GOTHIC_14),
+        GRect(pt.x - 6, pt.y - 18, 12, 14),
+        GTextOverflowModeTrailingEllipsis,
+        GTextAlignmentCenter, NULL);
+    }
+  }
+
+  /* --- Center display --- */
+  int sel = s_round_selected;
+
+  /* Icon: draw a white circle behind it so the black outline is visible
+   * against the black background, then draw the icon on top with GCompOpAnd
+   * so the white fill becomes transparent (ANDed with white background). */
+  GBitmap *icon = s_icons[ZMAN_INFO[sel].icon_id];
+  if (icon) {
+    /* White backing circle */
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    graphics_fill_circle(ctx, GPoint(center.x, center.y - 30), 12);
+    /* Icon drawn on top — GCompOpAnd keeps black pixels, clears white */
+    graphics_context_set_compositing_mode(ctx, GCompOpAnd);
+    graphics_draw_bitmap_in_rect(ctx, icon,
+      GRect(center.x - 8, center.y - 38, 16, 16));
+  }
+
+  /* Zman name */
+  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_draw_text(ctx,
+    ZMAN_INFO[sel].display_name,
+    fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+    GRect(center.x - 70, center.y - 10, 140, 22),
+    GTextOverflowModeTrailingEllipsis,
+    GTextAlignmentCenter, NULL);
+
+  /* Time */
+  GColor time_color = prv_zman_passed(sel) ? GColorLightGray : GColorWhite;
+  graphics_context_set_text_color(ctx, time_color);
+  graphics_draw_text(ctx,
+    s_zman_times[sel],
+    fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+    GRect(center.x - 50, center.y + 12, 100, 28),
+    GTextOverflowModeTrailingEllipsis,
+    GTextAlignmentCenter, NULL);
+
+  /* Pin indicator in center */
+  if (prv_is_pinned(sel)) {
+    graphics_context_set_text_color(ctx, GColorYellow);
+    graphics_draw_text(ctx, "\xe2\x98\x85 Pinned",
+      fonts_get_system_font(FONT_KEY_GOTHIC_14),
+      GRect(center.x - 40, center.y + 40, 80, 16),
+      GTextOverflowModeTrailingEllipsis,
+      GTextAlignmentCenter, NULL);
+  }
+
+  /* Current time — small, top of screen */
+  time_t now_t   = time(NULL);
+  struct tm *lt  = localtime(&now_t);
+  char time_buf[8];
+  strftime(time_buf, sizeof(time_buf), "%H:%M", lt);
+  graphics_context_set_text_color(ctx, GColorLightGray);
+  graphics_draw_text(ctx, time_buf,
+    fonts_get_system_font(FONT_KEY_GOTHIC_14),
+    GRect(center.x - 30, 6, 60, 16),
+    GTextOverflowModeTrailingEllipsis,
+    GTextAlignmentCenter, NULL);
+}
+
+/* -------------------------------------------------------------------------
+ * Round click handlers
+ * ---------------------------------------------------------------------- */
+
+static void prv_round_up_click(ClickRecognizerRef recognizer, void *ctx) {
+  s_round_selected = (s_round_selected - 1 + NUM_ZMANIM) % NUM_ZMANIM;
+  if (s_round_layer) { layer_mark_dirty(s_round_layer); }
+}
+
+static void prv_round_down_click(ClickRecognizerRef recognizer, void *ctx) {
+  s_round_selected = (s_round_selected + 1) % NUM_ZMANIM;
+  if (s_round_layer) { layer_mark_dirty(s_round_layer); }
+}
+
+static void prv_round_select_click(ClickRecognizerRef recognizer, void *ctx) {
+  int i = s_round_selected;
+  bool now_pinned = !prv_is_pinned(i);
+  prv_set_pinned(i, now_pinned);
+  prv_send_pin_action(i, now_pinned);
+  if (s_round_layer) { layer_mark_dirty(s_round_layer); }
+}
+
+static void prv_round_click_config(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_UP,     prv_round_up_click);
+  window_single_click_subscribe(BUTTON_ID_DOWN,   prv_round_down_click);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_round_select_click);
+  /* Hold UP/DOWN for fast scrolling */
+  window_single_repeating_click_subscribe(BUTTON_ID_UP,   200, prv_round_up_click);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 200, prv_round_down_click);
+}
+
+/* -------------------------------------------------------------------------
+ * Round window lifecycle
+ * ---------------------------------------------------------------------- */
+
+static void prv_round_window_load(Window *window) {
+  Layer *root  = window_get_root_layer(window);
+  GRect  bounds = layer_get_bounds(root);
+
+  s_round_layer = layer_create(bounds);
+  layer_set_update_proc(s_round_layer, prv_round_layer_draw);
+  layer_add_child(root, s_round_layer);
+
+  window_set_click_config_provider(window, prv_round_click_config);
+
+  prv_load_icons();
+
+  /* Start selection on the next upcoming zman */
+  prv_update_next_zman();
+  if (s_next_zman_idx >= 0) { s_round_selected = s_next_zman_idx; }
+}
+
+static void prv_round_window_unload(Window *window) {
+  prv_unload_icons();
+  layer_destroy(s_round_layer);
+  s_round_layer = NULL;
+}
+
+#endif /* PBL_ROUND */
+
+/* -------------------------------------------------------------------------
+ * Window lifecycle (rectangular platforms only)
+ * ---------------------------------------------------------------------- */
+
+#ifndef PBL_ROUND
 static void prv_window_load(Window *window) {
   Layer *root   = window_get_root_layer(window);
   GRect  bounds = layer_get_bounds(root);
@@ -509,7 +880,8 @@ static void prv_window_load(Window *window) {
     .get_num_rows     = prv_menu_num_rows,
     .get_cell_height  = prv_menu_row_height,
     .draw_row         = prv_menu_draw_row,
-    .select_click     = prv_menu_select,
+    .select_click       = prv_menu_select,
+    .selection_changed  = prv_menu_selection_changed,
   });
   menu_layer_set_click_config_onto_window(s_menu_layer, window);
 
@@ -525,12 +897,14 @@ static void prv_window_load(Window *window) {
 }
 
 static void prv_window_unload(Window *window) {
+  prv_marquee_stop();
   prv_unload_icons();
   menu_layer_destroy(s_menu_layer);
   layer_destroy(s_header_layer);
   s_menu_layer   = NULL;
   s_header_layer = NULL;
 }
+#endif /* !PBL_ROUND */
 
 /* -------------------------------------------------------------------------
  * App lifecycle
@@ -547,16 +921,26 @@ static void prv_init(void) {
   tick_timer_service_subscribe(MINUTE_UNIT, prv_tick_handler);
 
   s_main_window = window_create();
+  window_set_background_color(s_main_window, GColorBlack);
+
+
+#ifdef PBL_ROUND
+  window_set_background_color(s_main_window, GColorBlue);
+  window_set_window_handlers(s_main_window, (WindowHandlers){
+    .load   = prv_round_window_load,
+    .unload = prv_round_window_unload,
+  });
+  #else
   window_set_background_color(s_main_window, GColorWhite);
   window_set_window_handlers(s_main_window, (WindowHandlers){
     .load   = prv_window_load,
     .unload = prv_window_unload,
   });
-  window_stack_push(s_main_window, true);
+#endif
 
+  window_stack_push(s_main_window, true);
   prv_request_zmanim();
 }
-
 static void prv_deinit(void) {
   tick_timer_service_unsubscribe();
   window_destroy(s_main_window);
