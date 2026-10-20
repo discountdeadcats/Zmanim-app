@@ -1,19 +1,23 @@
 /*
- * index.js — Zmanim Pebble App (Phone/JS Layer)
+ * index.js — Zmanim Pebble App (Phone / PebbleKit JS layer)
  *
  * Responsibilities:
- *   1. Clay configuration page (settings UI on phone)
- *   2. Fetch zmanim from Hebcal API using saved or GPS location
- *   3. Relay zmanim to watch via AppMessage
- *   4. Push / delete Rebble Timeline pins directly (no backend needed)
+ *   1. Clay configuration page
+ *   2. Own the settings (read from Clay's saved settings) and the location
+ *   3. Fetch zmanim from Hebcal and send them to the watch
+ *   4. Push / delete Rebble Timeline pins
  *
- * Runs in PebbleKit JS on the phone. ES5 only — no arrow functions,
- * no const/let, no template literals, no destructuring.
+ * Message keys are referenced by NAME (they must be declared in
+ * package.json under pebble.messageKeys). Never use raw key numbers.
+ *
+ * ES5 only: no arrow functions, no const/let, no template literals.
  */
 
 /* -------------------------------------------------------------------------
  * Clay configuration
  * ---------------------------------------------------------------------- */
+
+var Clay = require('@rebble/clay');
 
 var clayConfig = [
   {
@@ -32,8 +36,8 @@ var clayConfig = [
         "type": "toggle",
         "messageKey": "USE_GPS",
         "label": "Use Phone GPS",
-        "defaultValue": false,
-        "description": "Automatically detect your location. Disable to enter coordinates manually."
+        "defaultValue": true,
+        "description": "Automatically detect your location. Turn off to enter coordinates manually."
       },
       {
         "type": "input",
@@ -45,7 +49,7 @@ var clayConfig = [
           "type": "number",
           "step": "0.0001"
         },
-        "description": "Decimal degrees. Positive = North."
+        "description": "Decimal degrees, -90 to 90. Positive = North."
       },
       {
         "type": "input",
@@ -57,7 +61,7 @@ var clayConfig = [
           "type": "number",
           "step": "0.0001"
         },
-        "description": "Decimal degrees. Negative = West."
+        "description": "Decimal degrees, -180 to 180. Negative = West."
       }
     ]
   },
@@ -74,6 +78,7 @@ var clayConfig = [
         "messageKey": "TZEIT_OPINION",
         "label": "Nightfall (Tzeit)",
         "defaultValue": "0",
+        "description": "Used for the \"Shabat / YT End\" row.",
         "options": [
           { "label": "7.083\u00b0 \u2014 3 medium stars (default)", "value": "0" },
           { "label": "8.5\u00b0 \u2014 3 small stars",               "value": "1" },
@@ -90,144 +95,267 @@ var clayConfig = [
   }
 ];
 
-/* Initialise Clay — handles showConfiguration and webviewclosed automatically */
-var Clay = require('@rebble/clay');
-var clay = new Clay(clayConfig);
+/*
+ * Runs inside the settings page itself, so it must be self-contained.
+ * Greys out the manual coordinate fields while "Use Phone GPS" is on.
+ */
+function clayCustom() {
+  var page = this;
+
+  function sync() {
+    var gps = page.getItemByMessageKey('USE_GPS');
+    var lat = page.getItemByMessageKey('LATITUDE');
+    var lon = page.getItemByMessageKey('LONGITUDE');
+    if (gps.get()) {
+      lat.disable();
+      lon.disable();
+    } else {
+      lat.enable();
+      lon.enable();
+    }
+  }
+
+  page.on(page.EVENTS.AFTER_BUILD, function() {
+    page.getItemByMessageKey('USE_GPS').on('change', sync);
+    sync();
+  });
+}
+
+/* Handles showConfiguration / webviewclosed automatically */
+var clay = new Clay(clayConfig, clayCustom);
 
 /* -------------------------------------------------------------------------
- * AppMessage key numbers — must match CloudPebble message key order exactly
+ * Constants
  * ---------------------------------------------------------------------- */
 
-var KEY_FETCH_ZMANIM        = 0;
-var KEY_LATITUDE            = 1;
-var KEY_LONGITUDE           = 2;
-var KEY_USE_GPS             = 3;
-var KEY_TZEIT_OPINION       = 4;
-var KEY_ALOT_HASHACHAR      = 5;
-var KEY_MISHEYAKIR          = 6;
-var KEY_MISHEYAKIR_MACHMIR  = 7;
-var KEY_SUNRISE             = 8;
-var KEY_SOF_ZMAN_SHMA_GRA   = 9;
-var KEY_SOF_ZMAN_SHMA_MGA   = 10;
-var KEY_SOF_ZMAN_TFILLA_GRA = 11;
-var KEY_SOF_ZMAN_TFILLA_MGA = 12;
-var KEY_CHATZOT             = 13;
-var KEY_MINCHA_GEDOLA       = 14;
-var KEY_MINCHA_KETANA       = 15;
-var KEY_PLAG_HAMINCHA       = 16;
-var KEY_SUNSET              = 17;
-var KEY_BEIN_HASHMASHOT     = 18;
-var KEY_TZEIT               = 19;
-var KEY_PIN_ACTION          = 20;
-var KEY_PIN_KEY             = 21;
-var KEY_PIN_ISO_TIME        = 22;
-var KEY_PIN_NAME            = 23;
+var HEBCAL_URL   = 'https://www.hebcal.com/zmanim';
+var TIMELINE_API = 'https://timeline-api.rebble.io/v1/user/pins/';
 
-/* -------------------------------------------------------------------------
- * Zmanim field mapping
- * ---------------------------------------------------------------------- */
+var MAX_FETCH_RETRIES = 2;   /* retries after the first attempt */
+var MAX_SEND_ATTEMPTS = 3;
+var FETCH_TIMEOUT_MS  = 15000;
 
 /*
- * Ordered list of Hebcal fields to send to the watch, paired with their
- * AppMessage key number. Tzeit is handled separately.
+ * Hebcal field -> AppMessage key NAME, in the same order as the rows on the
+ * watch. The selected tzeit opinion is sent separately under TZEIT.
  */
 var ZMAN_FIELDS = [
-  { field: 'alotHaShachar',    key: KEY_ALOT_HASHACHAR      },
-  { field: 'misheyakir',       key: KEY_MISHEYAKIR          },
-  { field: 'misheyakirMachmir',key: KEY_MISHEYAKIR_MACHMIR  },
-  { field: 'sunrise',          key: KEY_SUNRISE             },
-  { field: 'sofZmanShma',      key: KEY_SOF_ZMAN_SHMA_GRA  },
-  { field: 'sofZmanShmaMGA',   key: KEY_SOF_ZMAN_SHMA_MGA  },
-  { field: 'sofZmanTfilla',    key: KEY_SOF_ZMAN_TFILLA_GRA },
-  { field: 'sofZmanTfillaMGA', key: KEY_SOF_ZMAN_TFILLA_MGA },
-  { field: 'chatzot',          key: KEY_CHATZOT             },
-  { field: 'minchaGedola',     key: KEY_MINCHA_GEDOLA       },
-  { field: 'minchaKetana',     key: KEY_MINCHA_KETANA       },
-  { field: 'plagHaMincha',     key: KEY_PLAG_HAMINCHA       },
-  { field: 'sunset',           key: KEY_SUNSET              },
-  { field: 'beinHaShmashos',   key: KEY_BEIN_HASHMASHOT     }
+  { field: 'alotHaShachar',     key: 'ALOT_HASHACHAR'      },
+  { field: 'misheyakir',        key: 'MISHEYAKIR'          },
+  { field: 'misheyakirMachmir', key: 'MISHEYAKIR_MACHMIR'  },
+  { field: 'sunrise',           key: 'SUNRISE'             },
+  { field: 'sofZmanShma',       key: 'SOF_ZMAN_SHMA_GRA'   },
+  { field: 'sofZmanShmaMGA',    key: 'SOF_ZMAN_SHMA_MGA'   },
+  { field: 'sofZmanTfilla',     key: 'SOF_ZMAN_TFILLA_GRA' },
+  { field: 'sofZmanTfillaMGA',  key: 'SOF_ZMAN_TFILLA_MGA' },
+  { field: 'chatzot',           key: 'CHATZOT'             },
+  { field: 'minchaGedola',      key: 'MINCHA_GEDOLA'       },
+  { field: 'minchaKetana',      key: 'MINCHA_KETANA'       },
+  { field: 'plagHaMincha',      key: 'PLAG_HAMINCHA'       },
+  { field: 'sunset',            key: 'SUNSET'              },
+  { field: 'beinHaShmashos',    key: 'BEIN_HASHMASHOT'     },
+  { field: 'tzeit7083deg',      key: 'TZEIT_7083'          },
+  { field: 'tzeit85deg',        key: 'TZEIT_8500'          },
+  { field: 'tzeit42min',        key: 'TZEIT_42MIN'         },
+  { field: 'tzeit50min',        key: 'TZEIT_50MIN'         },
+  { field: 'tzeit72min',        key: 'TZEIT_72MIN'         }
 ];
 
-/*
- * Maps tzeit opinion index → Hebcal API field name.
- * Must match TZEIT_* constants in main.c.
- */
+/* Tzeit opinion index (from settings) -> Hebcal field */
 var TZEIT_FIELDS = [
-  'tzeit7083deg',   /* 0 — default: 7.083 degrees */
-  'tzeit85deg',     /* 1 — 8.5 degrees            */
-  'tzeit42min',     /* 2 — 42 minutes             */
-  'tzeit50min',     /* 3 — 50 minutes             */
-  'tzeit72min'      /* 4 — 72 min / Rabbeinu Tam  */
+  'tzeit7083deg',
+  'tzeit85deg',
+  'tzeit42min',
+  'tzeit50min',
+  'tzeit72min'
 ];
+
+/* The watch's "Shabat / YT End" row uses this pin key; it follows the setting */
+var TZEIT_SELECTED_KEY = 'tzeitSelected';
 
 /* -------------------------------------------------------------------------
- * Module-level state
+ * State
  * ---------------------------------------------------------------------- */
 
-/*
- * Full ISO timestamps from the most recent Hebcal fetch.
- * Keyed by Hebcal field name.
- * Required for building accurate timeline pin JSON.
- */
+/* Full ISO timestamps from the latest Hebcal fetch, keyed by Hebcal field */
 var isoTimes = {};
 
+/* Incremented on every refresh so stale responses can be ignored */
+var currentRequestId = 0;
+
 /* -------------------------------------------------------------------------
- * Utility functions
+ * Utilities
  * ---------------------------------------------------------------------- */
 
-/* Extract HH:MM from an ISO 8601 timestamp string */
-function isoToHHMM(isoStr) {
-  if (!isoStr || typeof isoStr !== 'string') { return '--:--'; }
-  var match = isoStr.match(/T(\d{2}:\d{2})/);
-  return match ? match[1] : '--:--';
+function pad2(n) {
+  return ('0' + n).slice(-2);
 }
 
-/* Build today's date string YYYY-MM-DD in local time */
+/* Today's date as YYYY-MM-DD in phone-local time */
 function todayDateString() {
-  var d  = new Date();
-  var mm = ('0' + (d.getMonth() + 1)).slice(-2);
-  var dd = ('0' + d.getDate()).slice(-2);
-  return d.getFullYear() + '-' + mm + '-' + dd;
+  var d = new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
 }
 
 /*
- * Build a pin ID for a given zman.
- * Includes Date.now() so re-pinning the same zman on the same day
- * gets a fresh ID — the Rebble API rejects reuse of deleted pin IDs.
+ * ISO timestamp (with UTC offset) -> "HH:MM" in the PHONE's time zone, which
+ * is the zone the watch displays. Returns "--:--" if the time is missing, so
+ * the watch never keeps a stale value.
  */
-function buildPinId(hebcalKey) {
-  return 'zmanim-' + hebcalKey + '-' + todayDateString() + '-' + Date.now();
+function isoToLocalHHMM(isoStr) {
+  if (!isoStr || typeof isoStr !== 'string') { return '--:--'; }
+  var d = new Date(isoStr);
+  if (isNaN(d.getTime())) {
+    var m = isoStr.match(/T(\d{2}:\d{2})/);
+    return m ? m[1] : '--:--';
+  }
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
 }
 
-/* Build a 15-minute-early ISO string for the reminder */
+/* Best-effort IANA time zone of the phone, for the Hebcal request */
+function guessTzid() {
+  try {
+    if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz) { return tz; }
+    }
+  } catch (e) { /* fall through */ }
+
+  var offsetMin = -new Date().getTimezoneOffset();   /* minutes east of UTC */
+  if (offsetMin % 60 === 0) {
+    var h = offsetMin / 60;
+    if (h === 0) { return 'UTC'; }
+    /* Etc/GMT zones have inverted signs: UTC+5 is "Etc/GMT-5" */
+    return 'Etc/GMT' + (h > 0 ? '-' : '+') + Math.abs(h);
+  }
+  return 'UTC';
+}
+
+function parseCoord(value, min, max) {
+  var n = parseFloat(value);
+  if (isNaN(n) || n < min || n > max) { return null; }
+  return n;
+}
+
+/* Settings are saved by Clay in localStorage; fall back to defaults */
+function loadSettings() {
+  var s = { USE_GPS: true, LATITUDE: '', LONGITUDE: '', TZEIT_OPINION: 0 };
+  try {
+    var raw = localStorage.getItem('clay-settings');
+    if (raw) {
+      var saved = JSON.parse(raw);
+      if (saved.USE_GPS !== undefined)   { s.USE_GPS   = !!saved.USE_GPS; }
+      if (saved.LATITUDE !== undefined)  { s.LATITUDE  = saved.LATITUDE; }
+      if (saved.LONGITUDE !== undefined) { s.LONGITUDE = saved.LONGITUDE; }
+      if (saved.TZEIT_OPINION !== undefined) {
+        var o = parseInt(saved.TZEIT_OPINION, 10);
+        if (o >= 0 && o < TZEIT_FIELDS.length) { s.TZEIT_OPINION = o; }
+      }
+    }
+  } catch (e) {
+    console.log('[Zmanim] could not read saved settings: ' + e);
+  }
+  return s;
+}
+
+function saveLastCoords(lat, lng) {
+  try {
+    localStorage.setItem('lastCoords', JSON.stringify({ lat: lat, lng: lng }));
+  } catch (e) { /* ignore */ }
+}
+
+function loadLastCoords() {
+  try {
+    var raw = localStorage.getItem('lastCoords');
+    if (raw) {
+      var c = JSON.parse(raw);
+      if (c && c.lat && c.lng) { return c; }
+    }
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+/* Pin key from the watch -> Hebcal field (handles the "selected tzeit" row) */
+function resolveField(apiKey) {
+  if (apiKey === TZEIT_SELECTED_KEY) {
+    return TZEIT_FIELDS[loadSettings().TZEIT_OPINION];
+  }
+  return apiKey;
+}
+
+/*
+ * Unique pin ID. Date.now() is included so re-pinning the same zman on the
+ * same day gets a fresh ID (the timeline API rejects reuse of deleted IDs).
+ */
+function buildPinId(apiKey) {
+  return 'zmanim-' + apiKey + '-' + todayDateString() + '-' + Date.now();
+}
+
+/* ISO string 15 minutes before the zman, or null if that is already past */
 function reminderTime(isoStr) {
-  if (!isoStr) { return null; }
   var d = new Date(isoStr);
   if (isNaN(d.getTime())) { return null; }
   d.setMinutes(d.getMinutes() - 15);
+  if (d.getTime() <= new Date().getTime()) { return null; }
   return d.toISOString();
 }
 
 /* -------------------------------------------------------------------------
- * Hebcal API fetch
+ * Messaging to the watch
  * ---------------------------------------------------------------------- */
 
-function fetchZmanim(lat, lng, tzeitOpinion) {
-  var tzeitField = TZEIT_FIELDS[tzeitOpinion] || TZEIT_FIELDS[0];
+function sendToWatch(payload, attempt) {
+  Pebble.sendAppMessage(
+    payload,
+    function() {
+      console.log('[Zmanim] send OK');
+    },
+    function(e) {
+      console.log('[Zmanim] send failed (attempt ' + (attempt + 1) + ')');
+      if (attempt + 1 < MAX_SEND_ATTEMPTS) {
+        setTimeout(function() { sendToWatch(payload, attempt + 1); },
+                   1000 * (attempt + 1));
+      }
+    }
+  );
+}
 
-  var url = 'https://www.hebcal.com/zmanim?cfg=json' +
+/* -------------------------------------------------------------------------
+ * Hebcal fetch
+ * ---------------------------------------------------------------------- */
+
+function fetchZmanim(lat, lng, tzeitOpinion, requestId, attempt) {
+  var url = HEBCAL_URL + '?cfg=json' +
             '&latitude='  + encodeURIComponent(lat) +
             '&longitude=' + encodeURIComponent(lng) +
-            '&tzid=America/New_York';
+            '&tzid='      + encodeURIComponent(guessTzid()) +
+            '&date='      + todayDateString();
 
-  console.log('[Zmanim] Fetching: ' + url);
+  console.log('[Zmanim] Fetching zmanim (attempt ' + (attempt + 1) + ')');
 
   var xhr = new XMLHttpRequest();
   xhr.open('GET', url);
+  xhr.timeout = FETCH_TIMEOUT_MS;
+
+  var retried = false;
+  function retry(reason) {
+    if (retried) { return; }
+    retried = true;
+    console.log('[Zmanim] Hebcal fetch failed: ' + reason);
+    if (attempt < MAX_FETCH_RETRIES) {
+      setTimeout(function() {
+        if (requestId === currentRequestId) {
+          fetchZmanim(lat, lng, tzeitOpinion, requestId, attempt + 1);
+        }
+      }, 5000 * (attempt + 1));
+    }
+  }
 
   xhr.onload = function() {
+    if (requestId !== currentRequestId) { return; }   /* superseded */
+
     if (xhr.status !== 200) {
-      console.log('[Zmanim] Hebcal HTTP error: ' + xhr.status);
+      retry('HTTP ' + xhr.status);
       return;
     }
 
@@ -238,13 +366,12 @@ function fetchZmanim(lat, lng, tzeitOpinion) {
       console.log('[Zmanim] JSON parse error: ' + e);
       return;
     }
-
     if (!data || !data.times) {
       console.log('[Zmanim] Unexpected Hebcal response shape');
       return;
     }
 
-    /* Cache all ISO timestamps for use when building pin JSON */
+    /* Cache the full ISO timestamps for building pins */
     isoTimes = {};
     for (var field in data.times) {
       if (data.times.hasOwnProperty(field)) {
@@ -252,80 +379,119 @@ function fetchZmanim(lat, lng, tzeitOpinion) {
       }
     }
 
-    /* Build AppMessage payload */
     var payload = {};
-    var i, entry;
-
+    var i;
     for (i = 0; i < ZMAN_FIELDS.length; i++) {
-      entry = ZMAN_FIELDS[i];
-      if (isoTimes[entry.field]) {
-        payload[entry.key] = isoToHHMM(isoTimes[entry.field]);
+      payload[ZMAN_FIELDS[i].key] = isoToLocalHHMM(isoTimes[ZMAN_FIELDS[i].field]);
+      if (!isoTimes[ZMAN_FIELDS[i].field]) {
+        console.log('[Zmanim] Hebcal returned no value for: ' + ZMAN_FIELDS[i].field);
       }
     }
-
-    /* Send only the selected tzeit opinion as KEY_TZEIT */
-    if (isoTimes[tzeitField]) {
-      payload[KEY_TZEIT] = isoToHHMM(isoTimes[tzeitField]);
-    }
+    /* The selected tzeit feeds the "Shabat / YT End" row */
+    payload.TZEIT = isoToLocalHHMM(isoTimes[TZEIT_FIELDS[tzeitOpinion]]);
 
     console.log('[Zmanim] Sending zmanim to watch');
-
-    Pebble.sendAppMessage(
-      payload,
-      function() { console.log('[Zmanim] send OK'); },
-      function(e) { console.log('[Zmanim] send FAIL: ' + JSON.stringify(e)); }
-    );
+    sendToWatch(payload, 0);
   };
 
-  xhr.onerror = function() {
-    console.log('[Zmanim] XHR network error');
-  };
+  xhr.onerror   = function() { retry('network error'); };
+  xhr.ontimeout = function() { retry('timeout'); };
 
   xhr.send();
 }
 
 /* -------------------------------------------------------------------------
- * GPS location
+ * Location
  * ---------------------------------------------------------------------- */
 
-function fetchWithGPS(tzeitOpinion) {
+function fetchWithGPS(tzeitOpinion, requestId) {
   console.log('[Zmanim] Requesting GPS...');
 
   navigator.geolocation.getCurrentPosition(
     function(pos) {
+      if (requestId !== currentRequestId) { return; }
       var lat = pos.coords.latitude.toFixed(4);
       var lng = pos.coords.longitude.toFixed(4);
-      console.log('[Zmanim] GPS: ' + lat + ', ' + lng);
-
-      /* Send coords back to watch for persist caching */
-      var coordMsg = {};
-      coordMsg[KEY_LATITUDE]  = lat;
-      coordMsg[KEY_LONGITUDE] = lng;
-      Pebble.sendAppMessage(coordMsg, function() {}, function() {});
-
-      fetchZmanim(lat, lng, tzeitOpinion);
+      saveLastCoords(lat, lng);
+      fetchZmanim(lat, lng, tzeitOpinion, requestId, 0);
     },
     function(err) {
+      if (requestId !== currentRequestId) { return; }
       console.log('[Zmanim] GPS error: ' + err.message);
+      var last = loadLastCoords();
+      if (last) {
+        console.log('[Zmanim] Using last known location');
+        fetchZmanim(last.lat, last.lng, tzeitOpinion, requestId, 0);
+      }
     },
     { timeout: 15000, maximumAge: 300000 }
   );
 }
 
+/*
+ * Single entry point: read the saved settings, pick the location source, and
+ * fetch. Called on startup, after the settings page closes, and when the
+ * watch asks for a refresh.
+ */
+function refresh() {
+  var requestId = ++currentRequestId;
+  var s = loadSettings();
+
+  if (!s.USE_GPS) {
+    var lat = parseCoord(s.LATITUDE, -90, 90);
+    var lng = parseCoord(s.LONGITUDE, -180, 180);
+    if (lat !== null && lng !== null) {
+      fetchZmanim(lat.toFixed(4), lng.toFixed(4), s.TZEIT_OPINION, requestId, 0);
+      return;
+    }
+    console.log('[Zmanim] Manual coordinates missing or invalid; using GPS');
+  }
+
+  fetchWithGPS(s.TZEIT_OPINION, requestId);
+}
+
 /* -------------------------------------------------------------------------
- * Rebble Timeline — push / delete pins directly (no backend needed)
+ * Rebble Timeline pins
  * ---------------------------------------------------------------------- */
 
-var TIMELINE_API = 'https://timeline-api.rebble.io/v1/user/pins/';
+/* Tell the watch a pin / unpin failed so it can roll back its toggle */
+function pinFailed(action, apiKey) {
+  var payload = { PIN_ACTION: action, PIN_KEY: apiKey, PIN_RESULT: 0 };
+  sendToWatch(payload, 0);
+}
 
-function pushPin(token, hebcalKey, name) {
-  var isoStr = isoTimes[hebcalKey];
+function deletePinById(token, id, done) {
+  var xhr = new XMLHttpRequest();
+  xhr.open('DELETE', TIMELINE_API + encodeURIComponent(id));
+  xhr.setRequestHeader('X-User-Token', token);
+  xhr.onload = function() {
+    console.log('[Zmanim] pin delete: ' + xhr.status);
+    /* 404 means it is already gone, which is what we want */
+    done((xhr.status >= 200 && xhr.status < 300) || xhr.status === 404);
+  };
+  xhr.onerror = function() {
+    console.log('[Zmanim] pin delete network error');
+    done(false);
+  };
+  xhr.send();
+}
+
+function pushPin(token, apiKey, name) {
+  var isoStr = isoTimes[resolveField(apiKey)];
   if (!isoStr) {
-    console.log('[Zmanim] No ISO time cached for: ' + hebcalKey);
+    console.log('[Zmanim] No ISO time cached for: ' + apiKey);
+    pinFailed(1, apiKey);
     return;
   }
 
-  var id      = buildPinId(hebcalKey);
+  /* Remove any older pin we still have for this zman (best effort) */
+  var oldId = localStorage.getItem('pinId-' + apiKey);
+  if (oldId) {
+    deletePinById(token, oldId, function() {});
+  }
+
+  /* One ID, used both for the PUT and for the later DELETE */
+  var id      = buildPinId(apiKey);
   var remTime = reminderTime(isoStr);
 
   var pin = {
@@ -356,91 +522,75 @@ function pushPin(token, hebcalKey, name) {
   xhr.setRequestHeader('X-User-Token', token);
   xhr.onload = function() {
     console.log('[Zmanim] pin push: ' + xhr.status);
+    if (xhr.status >= 200 && xhr.status < 300) {
+      localStorage.setItem('pinId-' + apiKey, id);
+    } else {
+      pinFailed(1, apiKey);
+    }
   };
   xhr.onerror = function() {
     console.log('[Zmanim] pin push network error');
+    pinFailed(1, apiKey);
   };
   xhr.send(JSON.stringify(pin));
 }
 
-function deletePin(token, hebcalKey) {
-  /*
-   * Because buildPinId() includes Date.now(), we store the last used pin ID
-   * in localStorage so we can delete it accurately later.
-   */
-  var id = localStorage.getItem('pinId-' + hebcalKey);
+function deletePin(token, apiKey) {
+  var id = localStorage.getItem('pinId-' + apiKey);
   if (!id) {
-    console.log('[Zmanim] No stored pin ID for: ' + hebcalKey);
-    return;
+    console.log('[Zmanim] No stored pin ID for: ' + apiKey);
+    return;   /* nothing exists to delete */
   }
-
-  var xhr = new XMLHttpRequest();
-  xhr.open('DELETE', TIMELINE_API + encodeURIComponent(id));
-  xhr.setRequestHeader('X-User-Token', token);
-  xhr.onload = function() {
-    console.log('[Zmanim] pin delete: ' + xhr.status);
-    if (xhr.status === 200) {
-      localStorage.removeItem('pinId-' + hebcalKey);
+  deletePinById(token, id, function(ok) {
+    if (ok) {
+      localStorage.removeItem('pinId-' + apiKey);
+    } else {
+      pinFailed(0, apiKey);
     }
-  };
-  xhr.onerror = function() {
-    console.log('[Zmanim] pin delete network error');
-  };
-  xhr.send();
+  });
+}
+
+function handlePinRequest(action, apiKey, name) {
+  Pebble.getTimelineToken(
+    function(token) {
+      if (action === 1) {
+        pushPin(token, apiKey, name);
+      } else {
+        deletePin(token, apiKey);
+      }
+    },
+    function(err) {
+      console.log('[Zmanim] timeline token error: ' + err);
+      pinFailed(action, apiKey);
+    }
+  );
 }
 
 /* -------------------------------------------------------------------------
- * PebbleKit JS event handlers
+ * PebbleKit JS events
  * ---------------------------------------------------------------------- */
 
 Pebble.addEventListener('ready', function() {
   console.log('[Zmanim] JS layer ready');
+  refresh();
+});
+
+/* Clay saves the new settings first (it registered its listener earlier) */
+Pebble.addEventListener('webviewclosed', function(e) {
+  if (e && e.response) {
+    refresh();
+  }
 });
 
 Pebble.addEventListener('appmessage', function(e) {
   var msg = e.payload;
-  console.log('[Zmanim] appmessage: ' + JSON.stringify(msg));
 
-  /* Handle pin/unpin action */
-  if (msg[KEY_PIN_ACTION] !== undefined && !msg[KEY_FETCH_ZMANIM]) {
-    var action    = msg[KEY_PIN_ACTION];
-    var hebcalKey = msg[KEY_PIN_KEY];
-    var name      = msg[KEY_PIN_NAME];
-
-    Pebble.getTimelineToken(
-      function(token) {
-        if (action === 1) {
-          /* Store the pin ID before pushing so we can delete it later */
-          var id = buildPinId(hebcalKey);
-          localStorage.setItem('pinId-' + hebcalKey, id);
-          pushPin(token, hebcalKey, name);
-        } else {
-          deletePin(token, hebcalKey);
-        }
-      },
-      function(err) {
-        console.log('[Zmanim] timeline token error: ' + err);
-      }
-    );
+  if (msg.PIN_ACTION !== undefined) {
+    handlePinRequest(msg.PIN_ACTION, msg.PIN_KEY, msg.PIN_NAME);
     return;
   }
 
-  /* Handle zmanim fetch request */
-  if (msg[KEY_FETCH_ZMANIM]) {
-    var tzeitOpinion = (msg[KEY_TZEIT_OPINION] !== undefined)
-      ? msg[KEY_TZEIT_OPINION]
-      : 0;
-
-    if (msg[KEY_USE_GPS] ||
-        msg[KEY_LATITUDE] === undefined ||
-        msg[KEY_LATITUDE] === '') {
-      fetchWithGPS(tzeitOpinion);
-    } else {
-      fetchZmanim(
-        String(msg[KEY_LATITUDE]),
-        String(msg[KEY_LONGITUDE]),
-        tzeitOpinion
-      );
-    }
+  if (msg.FETCH_ZMANIM) {
+    refresh();
   }
 });
