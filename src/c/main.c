@@ -13,6 +13,7 @@
  */
 
 #include <pebble.h>
+#include "message_keys.auto.h"
 
 /* -------------------------------------------------------------------------
  * Constants
@@ -201,12 +202,14 @@ static void prv_clear_times(void) {
   }
 }
 
+#ifndef PBL_ROUND
 static bool prv_any_loaded(void) {
   for (int i = 0; i < NUM_ZMANIM; i++) {
     if (prv_hhmm_to_minutes(s_zman_times[i]) >= 0) { return true; }
   }
   return false;
 }
+#endif
 
 /*
  * Next upcoming zman = the one with the smallest time later than now.

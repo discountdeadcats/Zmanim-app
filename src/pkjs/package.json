@@ -1,123 +1,126 @@
 {
-  "author": "Discountdeadcats",
-  "dependencies": {
-    "@rebble/clay": "^1.0.8"
-  },
-  "keywords": [],
-  "name": "zmanim",
-  "pebble": {
-    "capabilities": [
-      "location",
-      "configurable"
-    ],
-    "displayName": "Zmanim",
-    "enableMultiJS": true,
-    "messageKeys": [
-      "FETCH_ZMANIM",
-      "LATITUDE",
-      "LONGITUDE",
-      "USE_GPS",
-      "TZEIT_OPINION",
-      "ALOT_HASHACHAR",
-      "MISHEYAKIR",
-      "MISHEYAKIR_MACHMIR",
-      "SUNRISE",
-      "SOF_ZMAN_SHMA_GRA",
-      "SOF_ZMAN_SHMA_MGA",
-      "SOF_ZMAN_TFILLA_GRA",
-      "SOF_ZMAN_TFILLA_MGA",
-      "CHATZOT",
-      "MINCHA_GEDOLA",
-      "MINCHA_KETANA",
-      "PLAG_HAMINCHA",
-      "SUNSET",
-      "BEIN_HASHMASHOT",
-      "TZEIT_7083",
-      "TZEIT_8500",
-      "TZEIT_42MIN",
-      "TZEIT_50MIN",
-      "TZEIT_72MIN",
-      "TZEIT",
-      "PIN_ACTION",
-      "PIN_KEY",
-      "PIN_NAME",
-      "PIN_RESULT"
-    ],
-    "projectType": "native",
-    "resources": {
-      "media": [
-        {
-          "file": "images/Icon",
-          "memoryFormat": "Smallest",
-          "menuIcon": true,
-          "name": "icon",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_SUNRISE.png",
-          "name": "IMG_ICON_SUNRISE",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_CLOCK.png",
-          "name": "IMG_ICON_CLOCK",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_DAWN.png",
-          "name": "IMG_ICON_DAWN",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_MIDDAY.png",
-          "name": "IMG_ICON_MIDDAY",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_PRAYER.png",
-          "name": "IMG_ICON_PRAYER",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_STARS.png",
-          "name": "IMG_ICON_STARS",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_SUNSET.png",
-          "name": "IMG_ICON_SUNSET",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        },
-        {
-          "file": "images/IMG_ICON_TWILIGHT.png",
-          "name": "IMG_ICON_TWILIGHT",
-          "targetPlatforms": null,
-          "type": "bitmap"
-        }
-      ]
+    "author": "Discountdeadcats",
+    "dependencies": {
+        "@rebble/clay": "^1.0.8",
+        "pebble-timeline-js": "^2.2.0"
     },
-    "sdkVersion": "3",
-    "targetPlatforms": [
-      "aplite",
-      "basalt",
-      "chalk",
-      "diorite",
-      "emery",
-      "gabbro",
-      "flint"
-    ],
-    "uuid": "0bbce395-df25-4939-9793-efe116bef7d9",
-    "watchapp": {
-      "watchface": false
-    }
-  },
-  "version": "1.6.0"
+    "keywords": [],
+    "name": "zmanim",
+    "pebble": {
+        "capabilities": [
+            "location",
+            "configurable"
+        ],
+        "displayName": "Zmanim",
+        "enableMultiJS": true,
+      
+      
+        "messageKeys": [
+                          "FETCH_ZMANIM",
+                          "PIN_ACTION",
+                          "PIN_KEY",
+                          "PIN_NAME",
+                          "PIN_RESULT",
+                          "LATITUDE",
+                          "LONGITUDE",
+                          "USE_GPS",
+                          "TZEIT_OPINION",
+                          "ALOT_HASHACHAR",
+                          "MISHEYAKIR",
+                          "MISHEYAKIR_MACHMIR",
+                          "SUNRISE",
+                          "SOF_ZMAN_SHMA_GRA",
+                          "SOF_ZMAN_SHMA_MGA",
+                          "SOF_ZMAN_TFILLA_GRA",
+                          "SOF_ZMAN_TFILLA_MGA",
+                          "CHATZOT",
+                          "MINCHA_GEDOLA",
+                          "MINCHA_KETANA",
+                          "PLAG_HAMINCHA",
+                          "SUNSET",
+                          "BEIN_HASHMASHOT",
+                          "TZEIT_7083",
+                          "TZEIT_8500",
+                          "TZEIT_42MIN",
+                          "TZEIT_50MIN",
+                          "TZEIT_72MIN",
+                          "TZEIT"
+                      ],
+        "projectType": "native",
+        "resources": {
+            "media": [
+                {
+                    "file": "images/Icon",
+                    "memoryFormat": "Smallest",
+                    "menuIcon": true,
+                    "name": "icon",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_SUNRISE.png",
+                    "name": "IMG_ICON_SUNRISE",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_CLOCK.png",
+                    "name": "IMG_ICON_CLOCK",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_DAWN.png",
+                    "name": "IMG_ICON_DAWN",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_MIDDAY.png",
+                    "name": "IMG_ICON_MIDDAY",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_PRAYER.png",
+                    "name": "IMG_ICON_PRAYER",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_STARS.png",
+                    "name": "IMG_ICON_STARS",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_SUNSET.png",
+                    "name": "IMG_ICON_SUNSET",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/IMG_ICON_TWILIGHT.png",
+                    "name": "IMG_ICON_TWILIGHT",
+                    "targetPlatforms": null,
+                    "type": "bitmap"
+                }
+            ]
+        },
+        "sdkVersion": "3",
+        "targetPlatforms": [
+            "aplite",
+            "basalt",
+            "chalk",
+            "diorite",
+            "emery",
+            "gabbro",
+            "flint"
+        ],
+        "uuid": "0bbce395-df25-4939-9793-efe116bef7d9",
+        "watchapp": {
+            "watchface": false
+        }
+    },
+    "version": "1.5.0"
 }

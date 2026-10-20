@@ -1,7 +1,7 @@
 {
     "author": "Discountdeadcats",
     "dependencies": {
-        "@rebble/clay": "^1.0.8",
+        "@rebble/clay": "^1.1.0",
         "pebble-timeline-js": "^2.2.0"
     },
     "keywords": [],
@@ -14,11 +14,6 @@
         "displayName": "Zmanim",
         "enableMultiJS": true,
         "messageKeys": [
-            "FETCH_ZMANIM",
-            "LATITUDE",
-            "LONGITUDE",
-            "USE_GPS",
-            "TZEIT_OPINION",
             "ALOT_HASHACHAR",
             "MISHEYAKIR",
             "MISHEYAKIR_MACHMIR",
@@ -27,7 +22,23 @@
             "SOF_ZMAN_SHMA_MGA",
             "SOF_ZMAN_TFILLA_GRA",
             "SOF_ZMAN_TFILLA_MGA",
-            "CHATZOT"
+            "CHATZOT",
+            "MINCHA_GEDOLA",
+            "MINCHA_KETANA",
+            "PLAG_HAMINCHA",
+            "SUNSET",
+            "BEIN_HASHMASHOT",
+            "TZEIT_7083",
+            "TZEIT_8500",
+            "TZEIT_42MIN",
+            "TZEIT_50MIN",
+            "TZEIT_72MIN",
+            "TZEIT",
+            "PIN_KEY",
+            "FETCH_ZMANIM",
+            "PIN_ACTION",
+            "PIN_NAME",
+            "PIN_RESULT"
         ],
         "projectType": "native",
         "resources": {
@@ -100,10 +111,10 @@
             "gabbro",
             "flint"
         ],
-        "uuid": "0bbce395-df25-4939-9793-efe116bef7d9",
+        "uuid": "4a8f230b-8934-46bb-b452-86fe4bf040f1",
         "watchapp": {
             "watchface": false
         }
     },
-    "version": "1.5.0"
+    "version": "1.6.0"
 }
